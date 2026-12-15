@@ -1,560 +1,540 @@
-/*
- * Glyph-O-Tron
- * Original game (c) 2015 Nathan Blenke - js13kGames 2015 ("Reversed"), MIT License.
- * Rebuilt for PewPlay: responsive layout, pointer/touch and keyboard input,
- * Web Audio sounds, pause-aware malfunction timer, in-page dialogs.
- */
+/* Glyph-O-Tron — original PewPlay game.
+   A blueprint of five tangled glyphs; pick the five real parts among decoys. */
 (function () {
-    'use strict';
+  'use strict';
 
-    var SVG_NS = 'http://www.w3.org/2000/svg';
-    var STORE = 'glyph-o-tron:';
-    var MIN = 0;
-    var MAX = 120;
-    var VIEWBOX = '-6 -6 132 132';
-    var COLORS = ['DeepPink', 'LawnGreen', 'Orange', 'Yellow', 'Cyan'];
-    var REAL_GLYPHS = 5;
-    var MAX_FAILS = 2;
-    var POINTS = 50;
+  var PREFIX = 'glyph-o-tron:';
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-    var $ = function (id) { return document.getElementById(id); };
-    var stage = $('stage');
-    var board = $('board');
-    var glyphBox = $('glyphs');
-    var cardBox = $('cards');
-    var scoreEl = $('scoreVal');
-    var levelEl = $('levelVal');
-    var triesEl = $('tries');
-    var muteBtn = $('mute');
-    var modal = $('modal');
-    var mTitle = $('mTitle');
-    var mText = $('mText');
-    var mBest = $('mBest');
-    var mBtn = $('mBtn');
-
-    var level = 1;
-    var score = 0;
-    var fails = 0;
-    var best = 0;
-    var muted = false;
-    var locked = true;      // input blocked (modal / transitions)
-    var cards = [];         // { el, id } id = glyph index or null for decoys
-    var modalAction = null;
-    var levelTimer = null;
-
-    // ---------- storage ----------
-    function load(key, def) {
-        try {
-            var v = localStorage.getItem(STORE + key);
-            return v === null ? def : v;
-        } catch (e) {
-            return def;
-        }
+  function $(id) { return document.getElementById(id); }
+  function store(k, v) { try { localStorage.setItem(PREFIX + k, JSON.stringify(v)); } catch (e) {} }
+  function load(k, d) {
+    try { var v = localStorage.getItem(PREFIX + k); return v == null ? d : JSON.parse(v); }
+    catch (e) { return d; }
+  }
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function irand(a, b) { return Math.floor(rand(a, b + 1)); }
+  function shuffle(a) {
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t;
     }
-    function save(key, val) {
-        try {
-            localStorage.setItem(STORE + key, String(val));
-        } catch (e) { /* storage unavailable */ }
+    return a;
+  }
+
+  /* ---------- audio (all from code) ---------- */
+  var soundOn = load('sound', true);
+  var AC = null;
+  function tone(freq, dur, type, vol, delay, slideTo) {
+    if (!soundOn) return;
+    try {
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      if (AC.state === 'suspended') AC.resume();
+      var t = AC.currentTime + (delay || 0);
+      var o = AC.createOscillator(), g = AC.createGain();
+      o.type = type || 'sine';
+      o.frequency.setValueAtTime(freq, t);
+      if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+      g.gain.setValueAtTime(vol || 0.12, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(AC.destination);
+      o.start(t); o.stop(t + dur + 0.02);
+    } catch (e) {}
+  }
+  function sfx(name) {
+    if (name === 'good') { tone(660, 0.12, 'sine', 0.14); tone(990, 0.16, 'sine', 0.12, 0.07); }
+    else if (name === 'bad') { tone(180, 0.28, 'sawtooth', 0.1, 0, 90); }
+    else if (name === 'clear') { [523, 659, 784, 1046].forEach(function (f, i) { tone(f, 0.18, 'triangle', 0.14, i * 0.09); }); }
+    else if (name === 'over') { [392, 330, 262, 196].forEach(function (f, i) { tone(f, 0.24, 'triangle', 0.13, i * 0.13); }); }
+    else if (name === 'scan') { tone(1200, 0.22, 'sine', 0.08, 0, 500); }
+    else if (name === 'glitch') { tone(1400, 0.08, 'square', 0.05); tone(300, 0.1, 'square', 0.05, 0.08); tone(900, 0.08, 'square', 0.05, 0.18); }
+    else if (name === 'click') { tone(520, 0.06, 'sine', 0.08); }
+  }
+
+  /* ---------- glyphs ---------- */
+  var COLORS = ['#ff7a66', '#2ee6c8', '#ffd166', '#c9b8ff', '#7fd4e8', '#ff5d8f'];
+  var COLOR_NAMES = ['coral', 'teal', 'gold', 'violet', 'sky', 'pink'];
+  /* dash patterns: a second, colour-free identity for every glyph */
+  var DASHES = [[], [14, 9], [2, 10], [18, 7, 4, 7], [7, 7]];
+  var DASH_NAMES = ['solid', 'dashed', 'dotted', 'dash-dot', 'short-dashed'];
+
+  /* A glyph is a walk over a 4x4 lattice (coords 0..3), sometimes closed,
+     sometimes with a ring or a dot. Signature makes decoys provably different. */
+  function makeGlyph(points) {
+    var pts = [], x = irand(0, 3), y = irand(0, 3), guard = 0;
+    pts.push([x, y]);
+    while (pts.length < points && guard++ < 200) {
+      var nx = Math.max(0, Math.min(3, x + irand(-2, 2)));
+      var ny = Math.max(0, Math.min(3, y + irand(-2, 2)));
+      if (nx === x && ny === y) continue;
+      var prev = pts[pts.length - 2];
+      if (prev && prev[0] === nx && prev[1] === ny) continue; /* no immediate backtrack */
+      x = nx; y = ny; pts.push([x, y]);
     }
-    best = parseInt(load('best', '0'), 10) || 0;
-    muted = load('muted', '0') === '1';
+    /* reject cramped glyphs: the walk must span a decent part of the lattice */
+    var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
+    var span = (Math.max.apply(null, xs) - Math.min.apply(null, xs)) +
+               (Math.max.apply(null, ys) - Math.min.apply(null, ys));
+    if (span < 3) return makeGlyph(points);
+    var closed = Math.random() < 0.3;
+    var ring = Math.random() < 0.35 ? [irand(0, 3), irand(0, 3)] : null;
+    var dot = !ring && Math.random() < 0.3 ? [irand(0, 3), irand(0, 3)] : null;
+    var sig = pts.map(function (p) { return p[0] + ',' + p[1]; }).join('>') +
+      (closed ? 'Z' : '') + (ring ? 'R' + ring : '') + (dot ? 'D' + dot : '');
+    return { pts: pts, closed: closed, ring: ring, dot: dot, sig: sig };
+  }
 
-    // ---------- audio ----------
-    var SOUNDS = ['click', 'good', 'bad', 'new'];
-    var actx = null;
-    var buffers = {};
-
-    function unlockAudio() {
-        if (actx) {
-            if (actx.state === 'suspended') { actx.resume(); }
-            return;
-        }
-        var AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) { return; }
-        try {
-            actx = new AC();
-        } catch (e) {
-            actx = null;
-            return;
-        }
-        SOUNDS.forEach(function (name) {
-            fetch('sounds/' + name + '.wav')
-                .then(function (r) { return r.arrayBuffer(); })
-                .then(function (data) {
-                    return new Promise(function (res, rej) {
-                        actx.decodeAudioData(data, res, rej);
-                    });
-                })
-                .then(function (buf) { buffers[name] = buf; })
-                .catch(function () { /* sound simply stays silent */ });
-        });
-    }
-
-    function play(name) {
-        if (muted || !actx || !buffers[name]) { return; }
-        if (actx.state === 'suspended') { actx.resume(); }
-        var src = actx.createBufferSource();
-        var gain = actx.createGain();
-        gain.gain.value = 0.7;
-        src.buffer = buffers[name];
-        src.connect(gain);
-        gain.connect(actx.destination);
-        src.start();
-    }
-
-    window.addEventListener('pointerdown', unlockAudio, true);
-    window.addEventListener('keydown', unlockAudio, true);
-
-    function setMuted(m) {
-        muted = m;
-        muteBtn.classList.toggle('off', muted);
-        muteBtn.setAttribute('aria-label', muted ? 'Unmute sound' : 'Mute sound');
-        save('muted', muted ? '1' : '0');
-    }
-    muteBtn.addEventListener('click', function () {
-        setMuted(!muted);
-        play('click');
-        muteBtn.blur();
+  function drawGlyph(ctx, g, cx, cy, size, color, dash, width, alpha) {
+    var u = size / 3; /* lattice step */
+    function px(p) { return cx + (p[0] - 1.5) * u; }
+    function py(p) { return cy + (p[1] - 1.5) * u; }
+    ctx.save();
+    ctx.globalAlpha = alpha == null ? 1 : alpha;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.setLineDash(dash.map(function (d) { return d * size / 220; }));
+    ctx.shadowColor = color;
+    ctx.shadowBlur = size / 16;
+    ctx.beginPath();
+    g.pts.forEach(function (p, i) {
+      if (i === 0) ctx.moveTo(px(p), py(p)); else ctx.lineTo(px(p), py(p));
     });
-    setMuted(muted);
-
-    // ---------- glyph generation (original algorithm) ----------
-    function ra(i, a) {
-        return Math.round(Math.random() * (a - i) + i);
+    if (g.closed) ctx.closePath();
+    ctx.stroke();
+    if (g.ring) {
+      ctx.beginPath();
+      ctx.arc(px(g.ring), py(g.ring), u * 0.34, 0, Math.PI * 2);
+      ctx.stroke();
     }
-
-    function randPtStr() {
-        var startX = ra(MIN, MAX),
-            startY = ra(MIN, MAX),
-            c = ',',
-            s = ' ',
-            f = '',
-            j,
-            ptLvl = level + 2,
-            ptMax = ptLvl < 10 ? ptLvl : 10;
-
-        if (ra(0, 1)) {
-            // quadratic curve path: "M x y Q cx cy,x y M ..."
-            f = 'M' + ra(MIN, MAX) + s + ra(MIN, MAX) + s +
-                'Q' + s + ra(MIN, MAX) + s + ra(MIN, MAX) + c +
-                ra(MIN, MAX) + s + ra(MIN, MAX);
-            for (j = 0; j < ra(1, ptMax); j += 1) {
-                f += 'M' + ra(MIN, MAX) + s + ra(MIN, MAX) + s +
-                    'Q' + s + ra(MIN, MAX) + s + ra(MIN, MAX) + c +
-                    ra(MIN, MAX) + s + ra(MIN, MAX);
-            }
-            return f + ' Z';
-        }
-        // closed polyline
-        f = ra(MIN, MAX) + c + ra(MIN, MAX) + s;
-        for (j = 0; j < ra(2, ptMax); j += 1) {
-            f += ra(MIN, MAX) + c + ra(MIN, MAX) + s;
-        }
-        return startX + c + startY + s + f + startX + c + startY;
+    if (g.dot) {
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(px(g.dot), py(g.dot), Math.max(3, width * 0.85), 0, Math.PI * 2);
+      ctx.fill();
     }
+    ctx.restore();
+  }
 
-    function makeSvg(shape, color) {
-        var sv = document.createElementNS(SVG_NS, 'svg');
-        var isPath = /M/.test(shape);
-        var po = document.createElementNS(SVG_NS, isPath ? 'path' : 'polyline');
-        po.setAttribute(isPath ? 'd' : 'points', shape);
-        po.setAttribute('stroke', color);
-        sv.setAttribute('viewBox', VIEWBOX);
-        sv.setAttribute('aria-hidden', 'true');
-        sv.appendChild(po);
-        return sv;
-    }
+  /* ---------- modes & state ---------- */
+  var MODES = {
+    gentle:    { label: 'Gentle',    strikes: 3, decoys: -2, scans: 5, malfunctions: false, drift: 0.55, mult: 1 },
+    classic:   { label: 'Classic',   strikes: 2, decoys: 0,  scans: 3, malfunctions: true,  drift: 1,    mult: 1 },
+    overdrive: { label: 'Overdrive', strikes: 2, decoys: 2,  scans: 2, malfunctions: true,  drift: 1.6,  mult: 1.5 }
+  };
+  var mode = load('mode', 'classic');
+  if (!MODES[mode]) mode = 'classic';
 
-    // ---------- round setup ----------
-    function buildLevel() {
-        var decoys = 4,
-            list = [],
-            i,
-            shape,
-            ci = ra(0, COLORS.length - 1),
-            // single colour mode every third level after the 6th
-            scm = level > 6 && level % 3 === 0;
+  var S = {
+    playing: false, paused: false, over: false,
+    level: 1, score: 0, found: 0, strikes: 0, scans: 0,
+    reals: [], parts: [], levelStart: 0, strikesThisLevel: 0,
+    mono: false, malfunctionUntil: 0, nextMalfunction: 0, raf: 0, t0: 0
+  };
 
-        if (level >= 7) {
-            decoys = 6;
-        }
+  var bp = $('blueprint'), bctx = bp.getContext('2d');
 
-        glyphBox.textContent = '';
-        cardBox.textContent = '';
-        cards = [];
-        fails = 0;
-        updateTries();
-        levelEl.textContent = level;
+  function announce(msg) { $('live').textContent = msg; }
+  function banner(msg, ms) {
+    var b = $('banner');
+    b.textContent = msg;
+    b.classList.add('show');
+    clearTimeout(banner._t);
+    banner._t = setTimeout(function () { b.classList.remove('show'); }, ms || 1100);
+  }
 
-        // the real blueprint parts
-        for (i = 0; i < REAL_GLYPHS; i += 1) {
-            ci = scm ? ci : (i >= COLORS.length - 1 ? ci : i);
-            shape = randPtStr();
-            glyphBox.appendChild(makeSvg(shape, COLORS[ci]));
-            list.push({ shape: shape, color: COLORS[ci], id: i });
-        }
-
-        // decoys mixed in at random positions
-        for (i = 0; i < decoys; i += 1) {
-            ci = scm ? ci : (i >= COLORS.length - 1 ? ci : i);
-            list.splice(ra(0, list.length), 0, { shape: randPtStr(), color: COLORS[ci], id: null });
-        }
-
-        // the original dropped the first entry; drop the first decoy instead so every
-        // part of the blueprint always has a matching card
-        for (i = 0; i < list.length; i += 1) {
-            if (list[i].id === null) {
-                list.splice(i, 1);
-                break;
-            }
-        }
-
-        list.forEach(function (item, idx) {
-            var btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'card enter';
-            btn.style.animationDelay = (idx * 35) + 'ms';
-            btn.setAttribute('aria-label', 'Glyph ' + (idx + 1));
-            var key = document.createElement('span');
-            key.className = 'key';
-            key.textContent = idx < 9 ? String(idx + 1) : '0';
-            btn.appendChild(key);
-            btn.appendChild(makeSvg(item.shape, item.color));
-            btn.addEventListener('pointerdown', function (ev) {
-                if (ev.button !== 0) { return; }
-                ev.preventDefault();
-                pick(idx);
-            });
-            btn.addEventListener('click', function (ev) {
-                // keyboard activation only (pointer handled on pointerdown)
-                if (ev.detail === 0) { pick(idx); }
-            });
-            btn.addEventListener('animationend', function () {
-                btn.classList.remove('enter');
-                btn.style.animationDelay = '';
-            });
-            cardBox.appendChild(btn);
-            cards.push({ el: btn, id: item.id, done: false });
-        });
-
-        layout();
-    }
-
-    function updateTries() {
-        var pips = triesEl.children;
-        for (var i = 0; i < pips.length; i += 1) {
-            pips[i].classList.toggle('lost', i >= MAX_FAILS - fails);
-        }
-    }
-
-    function setScore(v) {
-        score = v;
-        scoreEl.textContent = score;
-        scoreEl.classList.remove('bump');
-        void scoreEl.offsetWidth;
-        if (score > 0) { scoreEl.classList.add('bump'); }
-        if (score > best) {
-            best = score;
-            save('best', best);
-        }
-    }
-
-    function restartAnim(el, cls) {
-        el.classList.remove(cls);
-        void el.offsetWidth;
-        el.classList.add(cls);
-    }
-
-    // ---------- picking ----------
-    function pick(idx) {
-        var c = cards[idx];
-        if (locked || !c || c.done) { return; }
-        c.done = true;
-        c.el.classList.add('done', 'press');
-        setTimeout(function () { c.el.classList.remove('press'); }, 120);
-
-        if (c.id === null) {
-            // wrong part
-            play('bad');
-            fails += 1;
-            c.el.classList.add('doh');
-            restartAnim(stage, 'doh');
-            updateTries();
-            if (fails >= MAX_FAILS) {
-                gameOver();
-            }
-            return;
-        }
-
-        // correct part
-        play('good');
-        setScore(score + POINTS);
-        c.el.classList.add('yay');
-        var g = glyphBox.children[c.id];
-        if (g) {
-            g.classList.add('bye');
-            setTimeout(function () { g.classList.add('gone'); }, 900);
-        }
-
-        var remaining = cards.filter(function (k) { return k.id !== null && !k.done; }).length;
-        if (remaining === 0) {
-            levelComplete();
-        }
-    }
-
-    function levelComplete() {
-        locked = true;
-        play('new');
-        stopMalfunction();
-        stage.classList.remove('doh');
-        restartAnim(stage, 'yay');
-        levelTimer = setTimeout(function () {
-            level += 1;
-            levelTime = 0;
-            stage.classList.remove('yay');
-            buildLevel();
-            locked = false;
-        }, 1000);
-    }
-
-    function gameOver() {
-        locked = true;
-        stopMalfunction();
-        var isBest = score > 0 && score >= best;
-        if (score > best) {
-            best = score;
-            save('best', best);
-        }
-        // show the parts the player missed
-        setTimeout(function () {
-            cards.forEach(function (k) {
-                if (k.id !== null && !k.done) { k.el.classList.add('reveal'); }
-            });
-        }, 500);
-        setTimeout(function () {
-            showModal(
-                'You have failed.<br>All is lost!',
-                'Score <b>' + score + '</b> &nbsp;&middot;&nbsp; Level <b>' + level + '</b>',
-                isBest ? 'New best score!' : 'Best: ' + best,
-                'TRY AGAIN',
-                newGame
-            );
-        }, 1700);
-    }
-
-    function newGame() {
-        clearTimeout(levelTimer);
-        stopMalfunction();
-        malfCool = 0;
-        levelTime = 0;
-        level = 1;
-        fails = 0;
-        setScore(0);
-        stage.classList.remove('yay', 'doh');
-        buildLevel();
-        locked = false;
-    }
-
-    // ---------- modal ----------
-    function showModal(title, text, bestText, label, action) {
-        mTitle.innerHTML = title;
-        mText.innerHTML = text || '';
-        mBest.textContent = bestText || '';
-        mBtn.textContent = label;
-        modalAction = action;
-        modal.classList.add('show');
-        locked = true;
-        setTimeout(function () {
-            try { mBtn.focus({ preventScroll: true }); } catch (e) { /* ignore */ }
-        }, 50);
-    }
-
-    function closeModal() {
-        if (!modal.classList.contains('show')) { return; }
-        modal.classList.remove('show');
-        mBtn.blur();
-        play('click');
-        var a = modalAction;
-        modalAction = null;
-        if (a) { a(); } else { locked = false; }
-    }
-    mBtn.addEventListener('click', closeModal);
-
-    // ---------- keyboard ----------
-    window.addEventListener('keydown', function (ev) {
-        if (modal.classList.contains('show')) {
-            if (ev.key === 'Enter' || ev.key === ' ') {
-                ev.preventDefault();
-                closeModal();
-            }
-            return;
-        }
-        if (/^[0-9]$/.test(ev.key)) {
-            var n = ev.key === '0' ? 9 : parseInt(ev.key, 10) - 1;
-            pick(n);
-        } else if (ev.key === 'm' || ev.key === 'M') {
-            setMuted(!muted);
-        }
-    });
-
-    // ---------- "device malfunction" effects (from level 3) ----------
-    var FX = ['fx-bl', 'fx-gr', 'fx-in'];
-    var malfFx = null;
-    var malfLeft = 0;
-    var malfCool = 0;
-    var levelTime = 0;
-    var flickerTimers = [];
-    var lastTick = performance.now();
-
-    function setFx(on) {
-        FX.forEach(function (f) { board.classList.remove(f); });
-        board.classList.toggle('malf', on);
-        if (on && malfFx) { board.classList.add(malfFx); }
-    }
-
-    function startMalfunction() {
-        malfFx = FX[ra(0, FX.length - 1)];
-        malfLeft = level > 10 ? 10000 : 5000;
-        malfCool = 60000;
-        setFx(true);
-        flickerTimers.push(setTimeout(function () { setFx(false); }, 300));
-        flickerTimers.push(setTimeout(function () { if (malfLeft > 0) { setFx(true); } }, 900));
-    }
-
-    function stopMalfunction() {
-        flickerTimers.forEach(clearTimeout);
-        flickerTimers = [];
-        malfLeft = 0;
-        malfFx = null;
-        setFx(false);
-    }
-
-    function tick() {
-        var now = performance.now();
-        var dt = Math.min(now - lastTick, 300);
-        lastTick = now;
-        if (document.hidden || locked) { return; }
-        levelTime += dt;
-        malfCool -= dt;
-        if (malfLeft > 0) {
-            malfLeft -= dt;
-            if (malfLeft <= 0) { stopMalfunction(); }
-        } else if (level > 2 && malfCool <= 0 && levelTime > 1200) {
-            startMalfunction();
-        }
-    }
-    setInterval(tick, 100);
-
-    document.addEventListener('visibilitychange', function () {
-        lastTick = performance.now();
-        if (!document.hidden && actx && actx.state === 'suspended' && !muted) {
-            actx.resume();
-        }
-    });
-
-    // ---------- responsive layout ----------
-    function bestGrid(n, w, h, gap, options) {
-        var bestFit = null;
-        options.forEach(function (cols) {
-            var rows = Math.ceil(n / cols);
-            var cw = (w - gap * (cols - 1)) / cols;
-            var ch = (h - gap * (rows - 1)) / rows;
-            var fit = Math.min(cw, ch);
-            if (!bestFit || fit > bestFit.fit) {
-                bestFit = { cols: cols, rows: rows, cw: cw, ch: ch, fit: fit };
-            }
-        });
-        return bestFit;
-    }
-
-    function place(el, x, y, w, h) {
-        el.style.left = Math.round(x) + 'px';
-        el.style.top = Math.round(y) + 'px';
-        el.style.width = Math.round(w) + 'px';
-        el.style.height = Math.round(h) + 'px';
-    }
-
-    function layout() {
-        var W = stage.clientWidth;
-        var H = stage.clientHeight;
-        if (!W || !H) { return; }
-        var n = cards.length || 8;
-        var pad = Math.round(Math.max(8, Math.min(20, Math.min(W, H) * 0.025)));
-        var gap = Math.round(Math.max(6, Math.min(14, Math.min(W, H) * 0.018)));
-        var aw = W - pad * 2;
-        var ah = H - pad * 2;
-        var g, cw, ch, gw, gh, bx, by, bw, bh, gx, gy;
-
-        if (aw / ah > 1.2) {
-            // landscape: blueprint on the left, parts on the right
-            bw = Math.min(ah * 1.08, aw * 0.56);
-            bh = ah;
-            var rw = aw - bw - gap;
-            g = bestGrid(n, rw, ah, gap, [2, n / 2, n]);
-            cw = Math.min(g.cw, g.ch * 1.5);
-            ch = Math.min(g.ch, cw * 1.2);
-            gw = cw * g.cols + gap * (g.cols - 1);
-            gh = ch * g.rows + gap * (g.rows - 1);
-            var total = bw + gap + gw;
-            bx = pad + (aw - total) / 2;
-            by = pad;
-            gx = bx + bw + gap;
-            gy = pad + (ah - gh) / 2;
-        } else {
-            // portrait / square: blueprint on top, parts below
-            g = bestGrid(n, aw, ah * 0.45, gap, [n / 2]);
-            cw = g.cw;
-            ch = Math.min(g.ch, cw * 1.05);
-            gw = aw;
-            gh = ch * g.rows + gap * (g.rows - 1);
-            // very wide cards on tablets: keep the grid compact and centred
-            if (cw > ch * 1.4) {
-                cw = ch * 1.4;
-                gw = cw * g.cols + gap * (g.cols - 1);
-            }
-            bw = aw;
-            bh = ah - gh - gap;
-            bx = pad;
-            by = pad;
-            gx = pad + (aw - gw) / 2;
-            gy = by + bh + gap;
-        }
-
-        place(board, bx, by, bw, bh);
-        place(cardBox, gx, gy, gw, gh);
-        cardBox.style.gridTemplateColumns = 'repeat(' + g.cols + ', ' + Math.floor(cw) + 'px)';
-        cardBox.style.gridAutoRows = Math.floor(ch) + 'px';
-        cardBox.style.setProperty('--gap', gap + 'px');
-
-        var gsize = Math.min(bw, bh - 30) * 0.74;
-        board.style.setProperty('--gsize', Math.round(gsize) + 'px');
-        board.style.setProperty('--blur', (gsize / 110).toFixed(1) + 'px');
-        cardBox.style.setProperty('--csize', Math.round(Math.min(cw, ch) * 0.8) + 'px');
-    }
-
-    window.addEventListener('resize', layout);
-    window.addEventListener('orientationchange', function () { setTimeout(layout, 150); });
-    if (window.ResizeObserver) {
-        new ResizeObserver(layout).observe(stage);
-    }
-
-    // no context menu / long-press menu on the game
-    document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-
-    // ---------- start ----------
-    scoreEl.textContent = '0';
-    buildLevel();
-    mBest.textContent = best > 0 ? 'Best: ' + best : '';
-    modalAction = function () { locked = false; };
-
-    // hook for automated screenshots / testing (read-only helpers)
-    window.glyphOTron = {
-        state: function () {
-            return { level: level, score: score, fails: fails, locked: locked };
-        },
-        answers: function () {
-            return cards.map(function (k, i) { return k.id !== null ? i : -1; })
-                .filter(function (i) { return i >= 0; });
-        }
+  function levelParams(level) {
+    var m = MODES[mode];
+    return {
+      points: Math.min(4 + Math.floor(level / 2), 9),
+      decoys: Math.max(3, Math.min(5 + Math.floor((level - 1) / 2), 10) + m.decoys),
+      mono: level >= 4 && level % 4 === 0
     };
-}());
+  }
+
+  function newLevel(level) {
+    var p = levelParams(level);
+    S.level = level;
+    S.found = 0;
+    S.strikesThisLevel = 0;
+    S.mono = p.mono;
+    S.levelStart = Date.now();
+    S.malfunctionUntil = 0;
+    S.nextMalfunction = Date.now() + rand(7000, 13000);
+    bp.className = '';
+    $('malfunction').classList.add('hidden');
+
+    var used = {}, reals = [], guard = 0;
+    var colorOrder = shuffle(COLORS.map(function (_, i) { return i; }));
+    var monoColor = irand(0, COLORS.length - 1);
+    while (reals.length < 5 && guard++ < 500) {
+      var g = makeGlyph(p.points + (Math.random() < 0.4 ? 1 : 0));
+      if (used[g.sig]) continue;
+      used[g.sig] = true;
+      var i = reals.length;
+      reals.push({
+        glyph: g, found: false, fade: 1,
+        color: p.mono ? monoColor : colorOrder[i],
+        dash: i,
+        ox: rand(-0.16, 0.16), oy: rand(-0.14, 0.14),
+        phase: rand(0, Math.PI * 2), speed: rand(0.5, 0.9),
+        rot: rand(-0.1, 0.1)
+      });
+    }
+    S.reals = reals;
+
+    var parts = reals.map(function (r, i) {
+      return { glyph: r.glyph, color: r.color, dash: r.dash, real: i, state: 'open' };
+    });
+    guard = 0;
+    while (parts.length < 5 + p.decoys && guard++ < 800) {
+      var d = makeGlyph(p.points + (Math.random() < 0.4 ? 1 : 0));
+      if (used[d.sig]) continue;
+      used[d.sig] = true;
+      /* decoys often borrow a real colour/pattern so they stay convincing */
+      var donor = reals[irand(0, 4)];
+      parts.push({
+        glyph: d,
+        color: p.mono ? monoColor : (Math.random() < 0.75 ? donor.color : irand(0, COLORS.length - 1)),
+        dash: Math.random() < 0.6 ? donor.dash : irand(0, DASHES.length - 1),
+        real: -1, state: 'open'
+      });
+    }
+    S.parts = shuffle(parts);
+    renderParts();
+    updateStats();
+    announce('Level ' + level + (p.mono ? ', single-colour blueprint' : '') +
+      '. Find the five real glyphs among ' + S.parts.length + ' parts.');
+  }
+
+  var KEYS = '1234567890qwert';
+  function renderParts() {
+    var tray = $('parts');
+    tray.innerHTML = '';
+    var cols = S.parts.length <= 10 ? 5 : (S.parts.length <= 12 ? 6 : 5);
+    tray.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
+    S.parts.forEach(function (part, i) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'part';
+      btn.dataset.index = i;
+      btn.setAttribute('aria-label', 'Part ' + (i + 1) + ', ' + COLOR_NAMES[part.color] +
+        ' ' + DASH_NAMES[part.dash] + ' glyph. Press ' + KEYS[i].toUpperCase() + ' to pick it.');
+      var key = document.createElement('span');
+      key.className = 'key';
+      key.textContent = KEYS[i].toUpperCase();
+      var cv = document.createElement('canvas');
+      cv.width = 176; cv.height = 176;
+      cv.setAttribute('aria-hidden', 'true');
+      var mark = document.createElement('span');
+      mark.className = 'mark';
+      mark.setAttribute('aria-hidden', 'true');
+      btn.appendChild(key); btn.appendChild(cv); btn.appendChild(mark);
+      btn.addEventListener('click', function () { pick(i); });
+      tray.appendChild(btn);
+      drawGlyph(cv.getContext('2d'), part.glyph, 88, 88, 118, COLORS[part.color], DASHES[part.dash], 8);
+      part.el = btn;
+    });
+  }
+
+  function updateStats() {
+    $('stat-level').textContent = S.level;
+    $('stat-score').textContent = S.score;
+    $('stat-found').textContent = S.found + '/5';
+    var max = MODES[mode].strikes;
+    var st = $('stat-strikes');
+    st.textContent = S.strikes ? new Array(S.strikes + 1).join('✕') : '—';
+    st.setAttribute('aria-label', S.strikes + ' of ' + max + ' strikes');
+    $('scan-count').textContent = '×' + S.scans;
+    $('btn-scan').disabled = S.scans <= 0 || !S.playing || S.over;
+  }
+
+  /* ---------- blueprint rendering ---------- */
+  function drawBlueprint(now) {
+    var W = bp.width, H = bp.height;
+    bctx.clearRect(0, 0, W, H);
+    /* dotted grid */
+    bctx.fillStyle = 'rgba(127,150,230,.20)';
+    for (var gx = 44; gx < W; gx += 44)
+      for (var gy = 40; gy < H; gy += 44) {
+        bctx.beginPath(); bctx.arc(gx, gy, 2.2, 0, Math.PI * 2); bctx.fill();
+      }
+    /* corner ticks */
+    bctx.strokeStyle = 'rgba(160,180,255,.55)';
+    bctx.lineWidth = 3;
+    [[18, 18, 1, 1], [W - 18, 18, -1, 1], [18, H - 18, 1, -1], [W - 18, H - 18, -1, -1]].forEach(function (c) {
+      bctx.beginPath();
+      bctx.moveTo(c[0] + 26 * c[2], c[1]);
+      bctx.lineTo(c[0], c[1]);
+      bctx.lineTo(c[0], c[1] + 26 * c[3]);
+      bctx.stroke();
+    });
+
+    var t = (now - S.t0) / 1000;
+    var driftAmp = reduced ? 0 : 26 * MODES[mode].drift;
+    S.reals.forEach(function (r) {
+      if (r.found && r.fade <= 0) return;
+      if (r.found) r.fade = Math.max(0, r.fade - 0.02);
+      var dx = Math.sin(t * r.speed + r.phase) * driftAmp;
+      var dy = Math.cos(t * r.speed * 0.83 + r.phase * 1.7) * driftAmp * 0.7;
+      var cx = W / 2 + r.ox * W + dx;
+      var cy = H / 2 + r.oy * H + dy;
+      bctx.save();
+      bctx.translate(cx, cy);
+      bctx.rotate(reduced ? 0 : r.rot * Math.sin(t * 0.4 + r.phase));
+      bctx.translate(-cx, -cy);
+      drawGlyph(bctx, r.glyph, cx, cy, 300, COLORS[r.color], DASHES[r.dash], 9, 0.92 * r.fade);
+      bctx.restore();
+    });
+  }
+
+  function loop(now) {
+    if (!S.playing) return;
+    if (!S.paused) {
+      drawBlueprint(now);
+      maybeMalfunction();
+    }
+    S.raf = requestAnimationFrame(loop);
+  }
+
+  function maybeMalfunction() {
+    if (!MODES[mode].malfunctions || S.level < 3 || S.over) return;
+    var now = Date.now();
+    if (S.malfunctionUntil && now > S.malfunctionUntil) {
+      S.malfunctionUntil = 0;
+      bp.className = '';
+      $('malfunction').classList.add('hidden');
+      S.nextMalfunction = now + rand(8000, 15000) / (mode === 'overdrive' ? 1.6 : 1);
+      announce('Scanner back to normal.');
+    } else if (!S.malfunctionUntil && now > S.nextMalfunction) {
+      var kinds = reduced ? ['mf-gray'] : ['mf-blur', 'mf-invert', 'mf-gray'];
+      bp.className = kinds[irand(0, kinds.length - 1)];
+      $('malfunction').classList.remove('hidden');
+      S.malfunctionUntil = now + rand(2600, 4200);
+      sfx('glitch');
+      announce('Scanner malfunction for a few seconds. You can wait it out.');
+    }
+  }
+
+  /* ---------- play ---------- */
+  function pick(i) {
+    if (!S.playing || S.paused || S.over) return;
+    var part = S.parts[i];
+    if (!part || part.state !== 'open') return;
+    if (part.real >= 0) {
+      part.state = 'found';
+      part.el.classList.add('found');
+      part.el.querySelector('.mark').textContent = '✓';
+      part.el.disabled = true;
+      S.reals[part.real].found = true;
+      S.found++;
+      var pts = Math.round(50 * MODES[mode].mult);
+      S.score += pts;
+      sfx('good');
+      announce('Correct, +' + pts + '. ' + S.found + ' of 5 found.');
+      updateStats();
+      if (S.found === 5) levelClear();
+    } else {
+      part.state = 'wrong';
+      part.el.classList.add('wrong', 'shake');
+      part.el.querySelector('.mark').textContent = '✕';
+      part.el.disabled = true;
+      S.strikes++;
+      S.strikesThisLevel++;
+      sfx('bad');
+      var left = MODES[mode].strikes - S.strikes;
+      announce('Decoy! Strike ' + S.strikes + ' of ' + MODES[mode].strikes + '.');
+      updateStats();
+      if (left <= 0) gameOver();
+      else banner('✕ Decoy! ' + left + (left === 1 ? ' strike' : ' strikes') + ' left', 900);
+    }
+  }
+
+  function levelClear() {
+    var secs = (Date.now() - S.levelStart) / 1000;
+    var timeBonus = Math.max(0, Math.round(120 - secs * 2));
+    var cleanBonus = S.strikesThisLevel === 0 ? 100 : 0;
+    var bonus = Math.round((timeBonus + cleanBonus) * MODES[mode].mult);
+    S.score += bonus;
+    if (S.level % 3 === 0) { S.scans++; }
+    sfx('clear');
+    banner('Blueprint untangled! +' + bonus + ' bonus', 1400);
+    announce('Level ' + S.level + ' clear. Bonus ' + bonus + ' points.');
+    updateStats();
+    var next = S.level + 1;
+    setTimeout(function () { if (S.playing && !S.over) newLevel(next); }, reduced ? 500 : 1500);
+  }
+
+  function gameOver() {
+    S.over = true;
+    sfx('over');
+    var best = load('best-' + mode, null);
+    var isBest = !best || S.score > best.score;
+    if (isBest) store('best-' + mode, { score: S.score, level: S.level });
+    showPanel('Run over', 'The knot wins this time',
+      'You reached level ' + S.level + ' with ' + S.score + ' points in ' + MODES[mode].label +
+      ' mode.' + (isBest ? ' That is a new best!' :
+        ' Best so far: ' + best.score + ' points (level ' + best.level + ').'),
+      'Play again');
+    updateStats();
+    refreshRecord();
+  }
+
+  function scan() {
+    if (!S.playing || S.paused || S.over || S.scans <= 0) return;
+    var decoys = S.parts.filter(function (p) { return p.real < 0 && p.state === 'open'; });
+    if (!decoys.length) { announce('No decoys left to cross out.'); return; }
+    S.scans--;
+    shuffle(decoys).slice(0, 2).forEach(function (p) {
+      p.state = 'crossed';
+      p.el.classList.add('crossed');
+      p.el.querySelector('.mark').textContent = '✕';
+      p.el.disabled = true;
+    });
+    sfx('scan');
+    announce('Scan crossed out ' + Math.min(2, decoys.length) + ' decoys. ' + S.scans + ' scans left.');
+    updateStats();
+  }
+
+  function startRun() {
+    S.playing = true; S.paused = false; S.over = false;
+    S.score = 0; S.strikes = 0; S.scans = MODES[mode].scans;
+    S.t0 = performance.now();
+    $('start').classList.add('hidden');
+    $('overlay').classList.add('hidden');
+    $('play').classList.remove('hidden');
+    newLevel(1);
+    cancelAnimationFrame(S.raf);
+    S.raf = requestAnimationFrame(loop);
+  }
+
+  function toMenu() {
+    S.playing = false;
+    cancelAnimationFrame(S.raf);
+    $('play').classList.add('hidden');
+    $('overlay').classList.add('hidden');
+    $('start').classList.remove('hidden');
+    refreshRecord();
+  }
+
+  function showPanel(eyebrow, title, text, primary) {
+    $('ov-title').textContent = eyebrow;
+    $('ov-name').textContent = title;
+    $('ov-text').textContent = text;
+    $('ov-primary').textContent = primary;
+    $('overlay').classList.remove('hidden');
+    $('ov-primary').focus();
+  }
+
+  function pauseToggle() {
+    if (!S.playing || S.over) return;
+    if (S.paused) {
+      S.paused = false;
+      $('overlay').classList.add('hidden');
+      announce('Resumed.');
+    } else {
+      S.paused = true;
+      showPanel('Paused', 'Scanner on hold',
+        'Level ' + S.level + ', ' + S.score + ' points, ' + S.found + ' of 5 glyphs found.',
+        'Resume');
+    }
+  }
+
+  function refreshRecord() {
+    var best = load('best-' + mode, null);
+    $('record').textContent = best
+      ? 'Best in ' + MODES[mode].label + ': ' + best.score + ' points, reached level ' + best.level + '.'
+      : 'No ' + MODES[mode].label + ' run yet — the blueprint awaits.';
+  }
+
+  /* ---------- wiring ---------- */
+  function syncModeSeg() {
+    document.querySelectorAll('[data-mode]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.mode === mode);
+      b.setAttribute('aria-pressed', b.dataset.mode === mode ? 'true' : 'false');
+    });
+    refreshRecord();
+  }
+  document.querySelectorAll('[data-mode]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      mode = b.dataset.mode;
+      store('mode', mode);
+      sfx('click');
+      syncModeSeg();
+    });
+  });
+  $('btn-play').addEventListener('click', startRun);
+  $('btn-restart').addEventListener('click', function () { sfx('click'); startRun(); });
+  $('btn-scan').addEventListener('click', scan);
+  $('btn-pause').addEventListener('click', pauseToggle);
+  $('ov-primary').addEventListener('click', function () {
+    if (S.paused) pauseToggle(); else startRun();
+  });
+  $('ov-secondary').addEventListener('click', toMenu);
+
+  function syncSound() {
+    $('btn-sound').setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+    $('btn-sound').setAttribute('aria-label', soundOn ? 'Sound on' : 'Sound off');
+  }
+  $('btn-sound').addEventListener('click', function () {
+    soundOn = !soundOn;
+    store('sound', soundOn);
+    syncSound();
+    if (soundOn) sfx('click');
+  });
+
+  document.addEventListener('keydown', function (e) {
+    var k = e.key.toLowerCase();
+    if (k === 'm') { $('btn-sound').click(); return; }
+    if (!S.playing) {
+      if ((k === 'enter' || k === ' ') && !$('start').classList.contains('hidden') &&
+          document.activeElement === document.body) { e.preventDefault(); startRun(); }
+      return;
+    }
+    if (k === 'escape' || k === 'p') { pauseToggle(); return; }
+    if (S.paused || S.over) return;
+    if (k === 's') { scan(); return; }
+    var idx = KEYS.indexOf(k);
+    if (idx >= 0 && idx < S.parts.length) pick(idx);
+  });
+
+  syncModeSeg();
+  syncSound();
+
+  /* hooks for screenshots and headless tests */
+  window.GlyphOT = {
+    arrange: function (scene) {
+      mode = 'classic';
+      startRun();
+      if (scene === 'mono') { newLevel(4); }
+      else if (scene === 'malfunction') {
+        newLevel(3);
+        bp.className = 'mf-invert';
+        $('malfunction').classList.remove('hidden');
+        S.malfunctionUntil = Date.now() + 60000;
+        S.nextMalfunction = Date.now() + 60000;
+      } else {
+        newLevel(3);
+        /* show progress: two glyphs already found */
+        var reals = S.parts.map(function (p, i) { return p.real >= 0 ? i : -1; })
+          .filter(function (i) { return i >= 0; });
+        pick(reals[0]); pick(reals[1]);
+        S.reals.forEach(function (r) { if (r.found) r.fade = 0; });
+      }
+      drawBlueprint(performance.now());
+    },
+    state: function () {
+      return {
+        playing: S.playing, paused: S.paused, over: S.over, mode: mode,
+        level: S.level, score: S.score, found: S.found, strikes: S.strikes,
+        scans: S.scans, mono: S.mono,
+        parts: S.parts.map(function (p) { return { real: p.real, state: p.state }; }),
+        malfunction: !!S.malfunctionUntil
+      };
+    },
+    pick: pick,
+    scan: scan,
+    start: startRun
+  };
+})();
