@@ -1,5 +1,7 @@
 /* Glyph-O-Tron — original PewPlay game.
-   A blueprint of five tangled glyphs; pick the five real parts among decoys. */
+   An alien blueprint inked on drafting paper: five tangled glyphs, pick
+   the five real parts among decoys. Zero bars: mode top-left, score big
+   top-centre, red fullscreen top-right (also in the menu). */
 (function () {
   'use strict';
 
@@ -51,8 +53,8 @@
   }
 
   /* ---------- glyphs ---------- */
-  var COLORS = ['#ff7a66', '#2ee6c8', '#ffd166', '#c9b8ff', '#7fd4e8', '#ff5d8f'];
-  var COLOR_NAMES = ['coral', 'teal', 'gold', 'violet', 'sky', 'pink'];
+  var COLORS = ['#d94f30', '#0f766e', '#c98a12', '#7c4a21', '#2f6690', '#c2185b'];
+  var COLOR_NAMES = ['coral', 'teal', 'ochre', 'brown', 'steel blue', 'magenta'];
   /* dash patterns: a second, colour-free identity for every glyph */
   var DASHES = [[], [14, 9], [2, 10], [18, 7, 4, 7], [7, 7]];
   var DASH_NAMES = ['solid', 'dashed', 'dotted', 'dash-dot', 'short-dashed'];
@@ -95,8 +97,8 @@
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.setLineDash(dash.map(function (d) { return d * size / 220; }));
-    ctx.shadowColor = color;
-    ctx.shadowBlur = size / 16;
+    ctx.shadowColor = 'rgba(61,47,26,.35)';
+    ctx.shadowBlur = size / 60; /* ink on paper: barely a lift, no neon glow */
     ctx.beginPath();
     g.pts.forEach(function (p, i) {
       if (i === 0) ctx.moveTo(px(p), py(p)); else ctx.lineTo(px(p), py(p));
@@ -255,13 +257,13 @@
     var W = bp.width, H = bp.height;
     bctx.clearRect(0, 0, W, H);
     /* dotted grid */
-    bctx.fillStyle = 'rgba(127,150,230,.20)';
+    bctx.fillStyle = 'rgba(138,109,59,.32)';
     for (var gx = 44; gx < W; gx += 44)
       for (var gy = 40; gy < H; gy += 44) {
         bctx.beginPath(); bctx.arc(gx, gy, 2.2, 0, Math.PI * 2); bctx.fill();
       }
     /* corner ticks */
-    bctx.strokeStyle = 'rgba(160,180,255,.55)';
+    bctx.strokeStyle = 'rgba(122,90,43,.75)';
     bctx.lineWidth = 3;
     [[18, 18, 1, 1], [W - 18, 18, -1, 1], [18, H - 18, 1, -1], [W - 18, H - 18, -1, -1]].forEach(function (c) {
       bctx.beginPath();
@@ -284,7 +286,7 @@
       bctx.translate(cx, cy);
       bctx.rotate(reduced ? 0 : r.rot * Math.sin(t * 0.4 + r.phase));
       bctx.translate(-cx, -cy);
-      drawGlyph(bctx, r.glyph, cx, cy, 300, COLORS[r.color], DASHES[r.dash], 9, 0.92 * r.fade);
+      drawGlyph(bctx, r.glyph, cx, cy, 335, COLORS[r.color], DASHES[r.dash], 9, 0.92 * r.fade);
       bctx.restore();
     });
   }
@@ -404,6 +406,9 @@
     $('start').classList.add('hidden');
     $('overlay').classList.add('hidden');
     $('play').classList.remove('hidden');
+    $('hud-mode').classList.remove('hidden');
+    $('scoreboard').classList.remove('hidden');
+    syncHudMode();
     newLevel(1);
     cancelAnimationFrame(S.raf);
     S.raf = requestAnimationFrame(loop);
@@ -414,6 +419,8 @@
     cancelAnimationFrame(S.raf);
     $('play').classList.add('hidden');
     $('overlay').classList.add('hidden');
+    $('hud-mode').classList.add('hidden');
+    $('scoreboard').classList.add('hidden');
     $('start').classList.remove('hidden');
     refreshRecord();
   }
@@ -449,6 +456,15 @@
   }
 
   /* ---------- wiring ---------- */
+  var MODE_SUB = {
+    gentle: 'Three strikes · five scans',
+    classic: 'Two strikes end the run · three scans',
+    overdrive: 'Faster drift · two scans · 1.5×'
+  };
+  function syncHudMode() {
+    $('hud-mode-name').textContent = MODES[mode].label + (mode === 'overdrive' ? ' ×1.5' : '');
+    $('hud-mode-sub').textContent = MODE_SUB[mode];
+  }
   function syncModeSeg() {
     document.querySelectorAll('[data-mode]').forEach(function (b) {
       b.classList.toggle('active', b.dataset.mode === mode);
@@ -492,11 +508,40 @@
           document.activeElement === document.body) { e.preventDefault(); startRun(); }
       return;
     }
+    if (k === 'escape' && fsElement()) return; /* Esc leaves fullscreen, no pause */
     if (k === 'escape' || k === 'p') { pauseToggle(); return; }
     if (S.paused || S.over) return;
     if (k === 's') { scan(); return; }
     var idx = KEYS.indexOf(k);
     if (idx >= 0 && idx < S.parts.length) pick(idx);
+  });
+
+
+  /* ---------- fullscreen: red button in-game, also in the menu ----------
+     iPhone Safari has no element fullscreen: button hidden. If the
+     request is refused (iframe without allowfullscreen) it hides too. */
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsSupported() {
+    var el = document.documentElement;
+    return !!((document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+              (el.requestFullscreen || el.webkitRequestFullscreen));
+  }
+  var btnFs = $('btn-fullscreen');
+  function syncFs() { btnFs.setAttribute('aria-label', fsElement() ? 'Exit fullscreen' : 'Enter fullscreen'); }
+  if (!fsSupported()) btnFs.classList.add('hidden');
+  document.addEventListener('fullscreenchange', syncFs);
+  document.addEventListener('webkitfullscreenchange', syncFs);
+  btnFs.addEventListener('click', function () {
+    try {
+      var pr;
+      if (fsElement()) pr = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen();
+      else {
+        var el = document.documentElement;
+        pr = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen();
+      }
+      if (pr && pr.catch) pr.catch(function () { btnFs.classList.add('hidden'); });
+      btnFs.blur();
+    } catch (err) { btnFs.classList.add('hidden'); }
   });
 
   syncModeSeg();
