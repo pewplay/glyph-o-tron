@@ -1,9 +1,9 @@
 {
   "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
   "title": "Glyph-O-Tron",
-  "description": "Untangle an alien blueprint of five overlapping neon glyphs by spotting the real parts among the decoys, in this free pattern-matching puzzle for your browser.",
-  "about": "Glyph-O-Tron shows you a glowing alien blueprint: five neon glyphs drifting and tangled into a single knot. Below it, a tray of parts mixes the five real glyphs with convincing decoys. Pick a genuine part and that glyph dissolves out of the blueprint, making the knot easier to read; pick a decoy and you take a strike.\n\nEvery level tangles the knot tighter. Glyphs grow more corners, the tray gains extra decoys, every fourth blueprint is drawn in a single colour, and from level 3 the scanner occasionally malfunctions, blurring, inverting or greying out the blueprint for a few seconds. A Scan button crosses out two decoys when you are stuck, and each glyph carries its own dash pattern as well as a colour, so nothing depends on colour alone.\n\nThree modes: Gentle has fewer decoys, three strikes and no malfunctions. Classic ends the run on the second strike. Overdrive adds decoys, faster drift and frequent malfunctions for 1.5x points. Your best score and level are saved per mode.",
-  "howToPlay": "Study the blueprint at the top: it is five glyphs overlapping and drifting. In the tray below, tap or click the five parts that really belong to it. A correct pick scores 50 points and dissolves that glyph from the blueprint; a wrong pick is a strike, and too many strikes end the run. Clear a level for a time bonus, plus a clean bonus if you took no strike. Use Scan to cross out two decoys, and wait out scanner malfunctions if the blueprint blurs or inverts.",
+  "description": "Untangle an alien blueprint inked on drafting paper: five overlapping glyphs, spot the real parts among the decoys, in this free pattern-matching puzzle for your browser.",
+  "about": "Glyph-O-Tron shows you an alien blueprint inked on parchment drafting paper: five glyphs in coral, teal, ochre, brown, steel blue and magenta, drifting and tangled into a single knot. Beside it, a tray of parts mixes the five real glyphs with convincing decoys. Pick a genuine part and that glyph dissolves out of the blueprint, making the knot easier to read; pick a decoy and you take a strike. There are no bars in the way: the mode sits at the top left, the score big at the top centre, and the red button at the top right switches fullscreen on and off from inside the game, in the menu too, so you can always get back out.\n\nEvery level tangles the knot tighter. Glyphs grow more corners, the tray gains extra decoys, every fourth blueprint is drawn in a single colour, and from level 3 the scanner occasionally malfunctions, blurring, inverting or greying out the blueprint for a few seconds. A Scan button crosses out two decoys when you are stuck, and each glyph carries its own dash pattern as well as a colour, so nothing depends on colour alone.\n\nThree modes: Gentle has fewer decoys, three strikes, five scans and no malfunctions. Classic ends the run on the second strike and gives three scans. Overdrive adds decoys, faster drift and frequent malfunctions, with two scans, for 1.5x points. Your best score and level are saved per mode.",
+  "howToPlay": "Study the blueprint: it is five glyphs overlapping and drifting. In the parts tray, tap or click the five parts that really belong to it. A correct pick scores 50 points (75 in Overdrive) and dissolves that glyph from the blueprint; a wrong pick is a strike, and too many strikes end the run. Clear a level for a time bonus, plus a clean bonus if you took no strike. Use Scan to cross out two decoys, and wait out scanner malfunctions if the blueprint blurs or inverts.",
   "controls": [
     {
       "input": "Tap / Click",
@@ -18,12 +18,16 @@
       "action": "Scan: cross out two decoys"
     },
     {
-      "input": "Esc or P",
-      "action": "Pause and resume"
-    },
-    {
       "input": "M",
       "action": "Sound on or off"
+    },
+    {
+      "input": "Red button, top right",
+      "action": "Fullscreen on/off, also from the menu"
+    },
+    {
+      "input": "Esc or P",
+      "action": "Pause (in fullscreen, Esc leaves fullscreen)"
     }
   ],
   "tips": [
@@ -40,7 +44,7 @@
     },
     {
       "question": "Can I play Glyph-O-Tron on a phone or tablet?",
-      "answer": "Yes. Tap the parts in the tray; the blueprint and tray resize to fit portrait and landscape screens."
+      "answer": "Yes. Tap the parts in the tray — no extra on-screen buttons; the blueprint and tray resize to fit portrait and landscape, the mode sits top-left, the score big at the top centre, and the red button top-right is fullscreen. On iPhone, where Safari does not offer element fullscreen, that button is hidden."
     },
     {
       "question": "What is the scanner malfunction?",
@@ -55,7 +59,7 @@
   "tags": [
     "pattern matching",
     "observation",
-    "neon",
+    "blueprint",
     "brain teaser",
     "colorblind friendly"
   ],

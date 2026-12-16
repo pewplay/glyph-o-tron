@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0a0a0f">
+  <meta name="theme-color" content="#f3e9d2">
   <title>Glyph-O-Tron</title>
   <script src="ui/pewplay-theme.js"></script>
   <link rel="stylesheet" href="ui/pewplay-ui.css">
@@ -11,25 +11,47 @@
 </head>
 <body>
   <main id="app">
-    <section id="play" class="hidden" aria-label="Glyph-O-Tron play area">
-      <header id="head">
-        <div class="stat"><span class="stat-label">Level</span><span id="stat-level" class="stat-value">1</span></div>
-        <div class="stat"><span class="stat-label">Score</span><span id="stat-score" class="stat-value">0</span></div>
-        <div class="stat"><span class="stat-label">Found</span><span id="stat-found" class="stat-value">0/5</span></div>
-        <div class="stat"><span class="stat-label">Strikes</span><span id="stat-strikes" class="stat-value" aria-label="No strikes yet">—</span></div>
-        <div class="topbar">
-          <button id="btn-pause" class="pp-iconbtn" type="button" aria-label="Pause">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
-          </button>
-          <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
-          </button>
-        </div>
-      </header>
+    <!-- zero bars: mode top-left, score big top-centre, red fullscreen top-right -->
+    <div id="hud-mode" class="hidden">
+      <div class="mode-name" id="hud-mode-name">Classic</div>
+      <div class="mode-sub" id="hud-mode-sub">Two strikes end the run</div>
+    </div>
 
+    <div id="scoreboard" class="hidden">
+      <div class="sb-cell">
+        <span class="sb-label">Level</span>
+        <span id="stat-level" class="sb-value">1</span>
+      </div>
+      <div class="sb-cell sb-main">
+        <span class="sb-label">Score</span>
+        <span id="stat-score" class="sb-big">0</span>
+      </div>
+      <div class="sb-cell">
+        <span class="sb-label">Found</span>
+        <span id="stat-found" class="sb-value">0/5</span>
+      </div>
+      <div class="sb-strikes">
+        <span class="sb-strikes-label">Strikes</span>
+        <span id="stat-strikes" aria-label="No strikes yet">—</span>
+      </div>
+    </div>
+
+    <div class="topbar">
+      <button id="btn-fullscreen" class="pp-iconbtn" type="button" aria-label="Enter fullscreen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="btn-pause" class="pp-iconbtn" type="button" aria-label="Pause">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
+      </button>
+      <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <section id="play" class="hidden" aria-label="Glyph-O-Tron play area">
       <div id="stage">
         <canvas id="blueprint" width="880" height="520" role="img"
-          aria-label="Alien blueprint: five glowing glyphs drifting and overlapping. Find each of the five real glyphs among the parts below."></canvas>
+          aria-label="Alien blueprint on drafting paper: five ink glyphs drifting and overlapping. Find each of the five real glyphs among the parts below."></canvas>
         <div id="banner" aria-hidden="true"></div>
         <div id="malfunction" class="hidden" aria-hidden="true">⚠ Scanner malfunction</div>
       </div>
@@ -41,24 +63,24 @@
         <button id="btn-restart" class="ctl" type="button">↻ Restart run</button>
       </div>
 
-      <p id="hint">The blueprint is five glyphs tangled together. Pick the five real parts below — correct picks vanish from the blueprint, wrong picks are strikes. <strong>Scan</strong> crosses out two decoys. Keys <strong>1–9, 0, Q–T</strong> pick a part, <strong>S</strong> scan, <strong>Esc</strong> pause, <strong>M</strong> sound. Every glyph also has its own dash pattern, so colour is never the only clue.</p>
+      <p id="hint">The blueprint is five glyphs tangled together. Tap the five real parts below — correct picks vanish from the blueprint, wrong picks are strikes. <strong>Scan</strong> crosses out two decoys. Keys <strong>1–9, 0, Q–T</strong> pick a part, <strong>S</strong> scan, <strong>Esc</strong> pause (in fullscreen Esc leaves fullscreen), <strong>M</strong> sound. The red button top-right is fullscreen. Every glyph also has its own dash pattern, so colour is never the only clue.</p>
       <p id="live" class="sr-only" aria-live="polite"></p>
     </section>
 
     <section id="start" class="pp-start" aria-labelledby="start-title">
       <div class="pp-start-inner">
         <header class="pp-start-head">
-          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#10142e"/><g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 38 L24 14 L36 34 L44 18" stroke="#ff7a66"/><path d="M10 16 L28 26 L18 42 L40 40" stroke="#2ee6c8" stroke-dasharray="5 4"/><circle cx="36" cy="14" r="5" stroke="#ffd166"/></g></svg>
+          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="8" fill="#f7efdb"/><path d="M6 6h10M6 6v10M46 6H36M46 6v10M6 46h10M6 46V36M46 46H36M46 46V36" stroke="#8a6d3b" stroke-width="2.4" fill="none"/><g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 38 L24 14 L36 34 L44 18" stroke="#d94f30"/><path d="M10 16 L28 26 L18 42 L40 40" stroke="#0f766e" stroke-dasharray="5 4"/><circle cx="36" cy="14" r="5" stroke="#c98a12"/></g></svg>
           <div>
             <h1 id="start-title" class="pp-start-title">Glyph-O-Tron</h1>
-            <p class="pp-start-lead">An alien blueprint is five glowing glyphs tangled into one knot. Spot the five real parts among the decoys and untangle it, level after level.</p>
+            <p class="pp-start-lead">An alien blueprint, inked on drafting paper: five glyphs tangled into one knot. Spot the five real parts among the decoys and untangle it, level after level. Tap a part to pick it; the red button top-right is fullscreen.</p>
           </div>
         </header>
         <div class="pp-modes">
           <article class="pp-mode">
-            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 480 150" aria-hidden="true"><rect width="480" height="150" fill="#10142e"/><g fill="#22305e"><circle cx="60" cy="30" r="2.4"/><circle cx="120" cy="30" r="2.4"/><circle cx="180" cy="30" r="2.4"/><circle cx="240" cy="30" r="2.4"/><circle cx="300" cy="30" r="2.4"/><circle cx="360" cy="30" r="2.4"/><circle cx="420" cy="30" r="2.4"/><circle cx="60" cy="75" r="2.4"/><circle cx="420" cy="75" r="2.4"/><circle cx="60" cy="120" r="2.4"/><circle cx="120" cy="120" r="2.4"/><circle cx="180" cy="120" r="2.4"/><circle cx="240" cy="120" r="2.4"/><circle cx="300" cy="120" r="2.4"/><circle cx="360" cy="120" r="2.4"/><circle cx="420" cy="120" r="2.4"/></g><g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M150 112 L205 42 L255 98 L300 52" stroke="#ff7a66"/><path d="M175 40 L250 78 L205 118 L320 108" stroke="#2ee6c8" stroke-dasharray="11 8"/><path d="M215 118 L215 55 L290 55 L290 100" stroke="#c9b8ff" stroke-dasharray="2 9"/><circle cx="318" cy="48" r="17" stroke="#ffd166"/><path d="M128 78 L168 78 L148 112 Z" stroke="#7fd4e8"/></g></svg>
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 480 150" aria-hidden="true"><rect width="480" height="150" fill="#f7efdb"/><g stroke="#d8c49a" stroke-width="1"><path d="M60 0v150M120 0v150M180 0v150M240 0v150M300 0v150M360 0v150M420 0v150M0 50h480M0 100h480"/></g><path d="M14 14h26M14 14v26M466 14h-26M466 14v26M14 136h26M14 136v-26M466 136h-26M466 136v-26" stroke="#8a6d3b" stroke-width="3.5" fill="none"/><g fill="none" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M150 112 L205 42 L255 98 L300 52" stroke="#d94f30"/><path d="M175 40 L250 78 L205 118 L320 108" stroke="#0f766e" stroke-dasharray="11 8"/><path d="M215 118 L215 55 L290 55 L290 100" stroke="#7c4a21" stroke-dasharray="2 9"/><circle cx="318" cy="48" r="17" stroke="#c98a12"/><path d="M128 78 L168 78 L148 112 Z" stroke="#2f6690"/></g></svg>
             <h2 class="pp-mode-title">Untangle the blueprint</h2>
-            <p class="pp-mode-text">Each correct pick dissolves that glyph from the knot. Levels add corners, decoys, single-colour blueprints and scanner malfunctions. <strong>Gentle</strong>: few decoys, three strikes, no malfunctions. <strong>Classic</strong>: two strikes end the run. <strong>Overdrive ×1.5</strong>: more decoys, faster drift, 1.5× points.</p>
+            <p class="pp-mode-text">Each correct pick dissolves that glyph from the knot. Levels add corners, decoys, single-colour blueprints and scanner malfunctions. <strong>Gentle</strong>: few decoys, three strikes, five scans, no malfunctions. <strong>Classic</strong>: two strikes end the run, three scans. <strong>Overdrive ×1.5</strong>: more decoys, faster drift, two scans, 1.5× points.</p>
             <div class="pp-seg" role="group" aria-label="Mode">
               <button type="button" data-mode="gentle">Gentle</button>
               <button type="button" data-mode="classic">Classic</button>
@@ -74,7 +96,7 @@
     <div id="overlay" class="pp-overlay hidden">
       <div class="pp-panel" role="dialog" aria-labelledby="ov-name">
         <div class="pp-head">
-          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#10142e"/><g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 38 L24 14 L36 34 L44 18" stroke="#ff7a66"/><path d="M10 16 L28 26 L18 42 L40 40" stroke="#2ee6c8" stroke-dasharray="5 4"/><circle cx="36" cy="14" r="5" stroke="#ffd166"/></g></svg>
+          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="8" fill="#f7efdb"/><path d="M6 6h10M6 6v10M46 6H36M46 6v10M6 46h10M6 46V36M46 46H36M46 46V36" stroke="#8a6d3b" stroke-width="2.4" fill="none"/><g fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 38 L24 14 L36 34 L44 18" stroke="#d94f30"/><path d="M10 16 L28 26 L18 42 L40 40" stroke="#0f766e" stroke-dasharray="5 4"/><circle cx="36" cy="14" r="5" stroke="#c98a12"/></g></svg>
           <div id="ov-title" class="pp-eyebrow"></div>
           <h1 id="ov-name" class="pp-title">Glyph-O-Tron</h1>
         </div>
